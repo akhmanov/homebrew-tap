@@ -1,18 +1,85 @@
-name: Test Homebrew install
+name: Verify and refresh Noxlet
 
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '17 6 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  install:
-    runs-on: macos-15
-    timeout-minutes: 30
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.update.outputs.changed }}
+      formula: ${{ steps.update.outputs.formula }}
     steps:
-      - run: brew install --HEAD akhmanov/tap/noxlet
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: update
+        run: |
+          python3 scripts/update.py
+          echo "formula=$(sha256sum Formula/noxlet.rb | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          if ! git diff --quiet -- Formula/noxlet.rb; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  install:
+    needs: refresh
+    if: github.event_name != 'schedule' || needs.refresh.outputs.changed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: echo '/home/linuxbrew/.linuxbrew/bin' >> "$GITHUB_PATH"
+      - name: Install and test the proposed formula
+        run: |
+          python3 scripts/update.py
+          echo "$EXPECTED  Formula/noxlet.rb" | shasum -a 256 -c -
+          brew tap akhmanov/tap
+          cp Formula/noxlet.rb "$(brew --repository akhmanov/tap)/Formula/noxlet.rb"
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          if brew deps --include-build akhmanov/tap/noxlet | grep -Ex 'rust|llvm'; then
+            echo 'Stable install unexpectedly needs a compiler toolchain' >&2
+            exit 1
+          fi
+          brew install akhmanov/tap/noxlet
+          brew test akhmanov/tap/noxlet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.refresh.outputs.formula }}
       - run: noxlet --version
-      - run: brew test --HEAD akhmanov/tap/noxlet
+
+  commit:
+    needs: [refresh, install]
+    if: github.ref == 'refs/heads/main' && needs.refresh.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Commit only the tested formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.refresh.outputs.formula }}
+        run: |
+          python3 scripts/update.py
+          echo "$EXPECTED  Formula/noxlet.rb" | sha256sum -c -
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Update Noxlet stable binaries' -- Formula/noxlet.rb
+          git push origin HEAD:main
