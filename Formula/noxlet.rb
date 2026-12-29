@@ -4,24 +4,24 @@ class Noxlet < Formula
   license "MIT"
 
   stable do
-    version "0.1.0"
+    version "0.2.0"
     base = "https://github.com/akhmanov/noxlet/releases/download/v#{version}/noxlet-#{version}"
 
     on_macos do
       depends_on arch: :arm64
       url "#{base}-aarch64-apple-darwin.tar.gz"
-      sha256 "06d60a561ba7aa989ec0278243ef5f7b1bd5dfa0bf1027131b83000b868e09ce"
+      sha256 "a690b68c2da2489ea4cc9d146a7c96de60cfb65c306c69d66d64da805aacd919"
     end
 
     on_linux do
       on_arm do
         url "#{base}-aarch64-alpine-linux-musl.tar.gz"
-        sha256 "29c64d5a0e02346fa000932108c6d7a46dd9927cf41bb7cce56af9906556b808"
+        sha256 "2ab6873d9df28b593bdceab59682213c641d7c8db0428e869c8944ae2e97ad88"
       end
 
       on_intel do
         url "#{base}-x86_64-alpine-linux-musl.tar.gz"
-        sha256 "36f62aa744306c63087c219387deaf7e8de2d16b467c4d59782bdcaad3b9d505"
+        sha256 "653b7c1cc67b1282ae701917f502173c6ba013295e9fd5168c9a0f485df19ee2"
       end
     end
   end
